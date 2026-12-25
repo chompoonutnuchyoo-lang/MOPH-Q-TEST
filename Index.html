@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>ระบบคิวทีม</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;700&display=swap">
+<?!= include('Common'); ?>
+<style>
+.myrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px}
+.davg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 12px}
+.davg>div{background:var(--bg);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;text-align:center}
+.davg .meta{margin-bottom:2px}
+.davg strong{font-size:1.25rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.3}
+.bars{display:block}
+.bars .rbar{display:grid;grid-template-columns:22px minmax(48px,90px) minmax(0,1fr) 32px 36px 58px 58px;column-gap:6px;align-items:center;margin:0;padding:7px 4px;border-bottom:1px solid rgba(128,128,128,.18)}
+.bars .rbar>*{min-width:0;margin:0}
+.bars .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .n,.bars .ho,.bars .tot{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.bars .ho,.bars .tot{color:var(--muted);font-size:.9rem}
+.bars .ho.has{color:var(--busy);font-weight:500}
+.bars .sts{display:flex;gap:4px;flex-wrap:wrap}
+.bars .tag{font-size:.78rem;padding:1px 8px;border-radius:99px;background:var(--busy-bg);color:var(--busy);white-space:nowrap}
+.bars .rhead{font-size:.8rem;color:var(--muted);border-bottom-width:2px}
+.bars .rhead>*{font-size:inherit;font-weight:500;color:inherit;text-align:right}
+.bars .rhead>:nth-child(-n+2){text-align:left}
+@media(max-width:520px){
+  .bars .rbar{grid-template-columns:22px minmax(52px,84px) minmax(0,1fr) 32px 38px}
+  .bars .tot,.bars .rhead>:nth-child(n+6){display:none}
+}
+.pop{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px}
+.pop>div{background:var(--surface);color:var(--ink);border:1px solid var(--line);box-shadow:var(--sh);border-radius:12px;padding:20px;max-width:380px;width:100%;display:flex;flex-direction:column;gap:8px}
+</style>
+</head>
+<body>
+<main>
+  <div class="hdr">
+    <h1>ระบบคิวทีม</h1>
+    <div class="whobar"><label for="meSel">คุณคือ</label>
+      <select id="meSel" aria-label="ชื่อของคุณ (ใช้กรองเคสของฉัน)"><option value="">— เลือกชื่อ —</option></select></div>
+    <span class="dnav">
+      <button class="btn btn-sm btn-outline-secondary btn-icon" id="cprev" aria-label="วันก่อนหน้า">&#9664;</button>
+      <input type="date" id="cday" aria-label="เลือกวันที่">
+      <button class="btn btn-sm btn-outline-secondary btn-icon" id="cnext" aria-label="วันถัดไป">&#9654;</button>
+      <button class="btn btn-sm btn-outline-secondary" id="ctoday">วันนี้</button>
+    </span>
+  </div>
+  <div class="banner" id="banner" role="alert" hidden></div>
+  <div class="grid2">
+    <section class="sec">
+      <h2><span>จัดการเคส <span class="count" id="ccount"></span></span></h2>
+      <div class="myrow"><div class="cfil" id="cfil" role="group" aria-label="กรองเคส">
+        <button class="chip" data-f="all">ทั้งหมด</button><button class="chip" data-f="mine">ของฉัน</button></div></div>
+      <div class="searchbar"><input type="search" id="q" placeholder="ค้นหาชื่อหรือเลขเคส" aria-label="ค้นหาชื่อหรือเลขเคส" autocomplete="off"></div>
+      <ul class="cases" id="cases"></ul>
+      <p class="empty" id="cEmpty" hidden></p>
+    </section>
+    <section class="sec">
+      <h2><span>แดชบอร์ดเคสที่เสร็จสิ้น</span></h2>
+      <p class="dsum" id="dsum"></p>
+      <div id="davg" class="davg"></div>
+      <div class="bars" id="bars"></div>
+    </section>
+  </div>
+</main>
+<script>
+(function(){
+  var A = App, $ = A.$, el = A.el, showErr = A.showErr, hideErr = A.hideErr,
+      thDate = A.thDate, shift = A.shift, dur = A.dur, span = A.span, durS = A.durS, shortT = A.shortT;
+  var ME_KEY = "queue_member_name", TIMER_KEY = "queue_contact_timers",
+      POLL_MIN = 4000, POLL_MAX = 15000, WAIT_MS = 1 * 30000;
+  var meName = A.store(ME_KEY), cFilter = meName ? "mine" : "all",
+      members = [], cases = [], pending = 0, today = "", handing = null, reasonDraft = "", query = "",
+      todayData = { done:{} }, cView = null, cData = { cases:[] }, meSig = "", lastSig = "",
+      delay = POLL_MIN, timer = 0, pop = null, popped = {}, timers = {};
+  try{ timers = JSON.parse(A.store(TIMER_KEY)) || {}; }catch(e){}
+
+  var barsEl = $("bars"), dsum = $("dsum"), cDayInp = $("cday"), cPrev = $("cprev"), cNext = $("cnext"),
+      casesEl = $("cases"), cEmpty = $("cEmpty"), ccount = $("ccount"), qInp = $("q"), meSel = $("meSel"), cfil = $("cfil");
+  var LABEL = { assigned:"รอรับงาน", accepted:"กำลังทำ", done:"เสร็จสิ้น", handoff:"ส่งต่อแล้ว", retwait:"รอรับเคสคืน" };
+
+  function clockSec(ms){ return A.clock(ms, true); }
+  function key(c){ return c.id + "|" + c.caze; }
+  function isActive(c){ return c.state === "assigned" || c.state === "accepted"; }
+  function isMine(c){ return !!meName && c.name === meName; }
+  function saveTimers(){ try{ localStorage.setItem(TIMER_KEY, JSON.stringify(timers)); }catch(e){} }
+
+  function apply(res){
+    var sig = JSON.stringify([res.rows, res.cases, res.done, res.hand]), changed = sig !== lastSig;
+    lastSig = sig; members = res.rows; cases = res.cases || []; todayData = { done:res.done || {}, hand:res.hand }; today = res.today;
+    if(!cDayInp.value) cDayInp.value = today;
+    cDayInp.max = today;
+    delay = changed ? POLL_MIN : Math.min(POLL_MAX, Math.round(delay * 1.5));
+    return changed;
+  }
+  function schedule(){ clearTimeout(timer); timer = setTimeout(load, delay + Math.round(Math.random() * 1500)); }
+  function load(){
+    if(document.hidden || pending){ schedule(); return; }
+    google.script.run
+      .withSuccessHandler(function(res){ if(!pending){ if(apply(res)) render(); hideErr(); } schedule(); })
+      .withFailureHandler(function(){ showErr("เชื่อมต่อไม่ได้ กำลังลองใหม่...", 0); delay = POLL_MAX; schedule(); })
+      .getState();
+  }
+  function nudge(){ delay = POLL_MIN; clearTimeout(timer); load(); }
+
+  function act(c, action, reason){
+    if(!isMine(c)) return;
+    pending++; var nowMs = Date.now();
+    if(action === "done" || action === "handoff" || action === "hold"){ delete timers[key(c)]; c.contactDue = 0; saveTimers(); }
+    if(action === "accept"){ c.state = "accepted"; c.acceptedAt = nowMs; }
+    else if(action === "hold"){ c.state = "hold"; c.since = nowMs; c.acceptedAt = 0; }
+    else if(action === "reopen"){ c.state = c.acceptedTime ? "accepted" : "assigned"; c.since = 0; c.time = ""; todayData.done[c.id] = Math.max(0, (todayData.done[c.id] || 0) - 1); }
+    else{
+      c.assignedTime = c.since ? clockSec(c.since) : (c.assignedTime || "");
+      c.acceptedTime = c.acceptedAt ? clockSec(c.acceptedAt) : (c.acceptedTime || "");
+      c.time = clockSec(nowMs); c.state = action === "done" ? "done" : "handoff"; c.reason = reason || "";
+      if(action === "done") todayData.done[c.id] = (todayData.done[c.id] || 0) + 1;
+      else if(todayData.hand) todayData.hand[c.id] = (todayData.hand[c.id] || 0) + 1;
+    }
+    render();
+    google.script.run
+      .withSuccessHandler(function(res){ pending--; if(!pending){ apply(res); render(); hideErr(); } delay = POLL_MIN; schedule(); })
+      .withFailureHandler(function(e){
+        pending--; var m = (e && e.message) || "";
+        if(m.indexOf("ซ้ำ") >= 0) showErr(m.replace(/^Error:\s*/, ""), 8000);
+        else if(m.indexOf("เหตุผล") >= 0) showErr("ต้องระบุเหตุผลที่ส่งต่อเคส");
+        else if(m.indexOf("ย้อนกลับไม่ได้") >= 0) showErr("ย้อนกลับไม่ได้ เพราะคนนี้ได้รับเคสใหม่แล้ว");
+        else if(m.indexOf("รับงานก่อน") >= 0) showErr("ต้องกดรับงานก่อน");
+        else showErr("บันทึกไม่สำเร็จ ลองกดใหม่อีกครั้ง");
+        nudge();
+      })
+      .caseAction(c.id, c.caze, action, reason || "");
+  }
+  function submitHandoff(c){
+    var r = reasonDraft.trim();
+    if(!r){ showErr("กรอกเหตุผลที่ส่งต่อก่อนกดยืนยัน"); var i = $("reasonInp"); if(i) i.focus(); return; }
+    handing = null; reasonDraft = ""; hideErr();
+    act(c, contactExpired(c) ? "hold" : "handoff", r);
+  }
+
+  function setCView(v){
+    handing = null; reasonDraft = "";
+    if(!v || v >= today){ cView = null; cDayInp.value = today; renderDash(); renderCases(); return; }
+    cView = v; cDayInp.value = v; cData = { cases:[] }; renderDash(); renderCases();
+    google.script.run.withSuccessHandler(function(r){ if(cView === r.date){ cData = r; renderDash(); renderCases(); } })
+      .withFailureHandler(function(){ showErr("ดึงข้อมูลย้อนหลังไม่สำเร็จ"); }).getDayLog(v);
+  }
+  cDayInp.addEventListener("change", function(){ setCView(cDayInp.value); });
+  cPrev.addEventListener("click", function(){ setCView(shift(cView || today, -1)); });
+  cNext.addEventListener("click", function(){ if(cView) setCView(shift(cView, 1)); });
+  $("ctoday").addEventListener("click", function(){ setCView(null); });
+  qInp.addEventListener("input", function(){ query = qInp.value; renderCases(); });
+
+  function renderMe(){
+    var names = members.map(function(m){ return m.name; }), sig = names.join("|");
+    if(sig !== meSig){
+      meSig = sig; meSel.textContent = "";
+      var o0 = el("option", "", "— เลือกชื่อ —"); o0.value = ""; meSel.appendChild(o0);
+      names.forEach(function(n){ var o = el("option", "", n); o.value = n; meSel.appendChild(o); });
+    }
+    meSel.value = names.indexOf(meName) >= 0 ? meName : "";
+  }
+  meSel.addEventListener("change", function(){
+    meName = meSel.value; handing = null; reasonDraft = "";
+    if(pop){ pop.remove(); pop = null; }
+    A.store(ME_KEY, meName);
+    if(meName && cFilter === "all") cFilter = "mine";
+    renderCases();
+  });
+  cfil.addEventListener("click", function(e){
+    var f = e.target.getAttribute("data-f"); if(!f) return;
+    cFilter = f; if(f === "mine" && !meName) meSel.focus(); renderCases();
+  });
+
+  function renderDash(){
+    var d = cView ? cData : todayData, done = d.done || {}, list = (cView ? cData.cases : cases) || [];
+    var wsum = {}, wcnt = {}, asum = {}, acnt = {}, counted = {};
+    function addWait(id, s){ if(s === null || s <= 0) return; asum[id] = (asum[id] || 0) + s; acnt[id] = (acnt[id] || 0) + 1; }
+    list.forEach(function(c){
+      if(isActive(c)){ if(c.since && c.acceptedAt) addWait(c.id, Math.round((c.acceptedAt - c.since) / 1000)); return; }
+      if(c.state === "done" || c.state === "handoff") addWait(c.id, span(c.assignedTime, c.acceptedTime));
+      if(c.state === "handoff"){ counted[c.id] = (counted[c.id] || 0) + 1; return; }
+      if(c.state !== "done") return;
+      var w = span(c.acceptedTime, c.time); if(w === null) return;
+      wsum[c.id] = (wsum[c.id] || 0) + w; wcnt[c.id] = (wcnt[c.id] || 0) + 1;
+    });
+    var hand = d.hand || counted;
+    var rows = members.map(function(m, i){
+      return { m:m, c:Math.max(0, done[m.id] || 0), h:hand[m.id] || 0, i:i, off:!cView && (m.roles || []).some(function(x){ return x !== "Ready"; }) ? 1 : 0 };
+    }).sort(function(a, b){ return a.off - b.off || b.c - a.c || a.i - b.i; });
+    var max = rows.reduce(function(x, r){ return Math.max(x, r.c); }, 0),
+        total = rows.reduce(function(x, r){ return x + r.c; }, 0),
+        htotal = rows.reduce(function(x, r){ return x + r.h; }, 0);
+    dsum.textContent = (cView ? "วันที่ " + thDate(cView) : "วันนี้ (" + thDate(today || "1970-01-01") + ")") + " เสร็จสิ้นรวม " + total + " เคส · ส่งต่อรวม " + htotal + " เคส";
+    function sumObj(o){ return Object.keys(o).reduce(function(x, k){ return x + o[k]; }, 0); }
+    var an = sumObj(acnt), wn = sumObj(wcnt), davg = $("davg"); davg.textContent = "";
+    [["รับงานเฉลี่ยทีม", asum, an], ["แก้ไขเฉลี่ยทีม", wsum, wn]].forEach(function(x){
+      var box = el("div");
+      box.appendChild(el("div", "meta", x[0])); box.appendChild(el("strong", "", x[2] ? shortT(Math.round(sumObj(x[1]) / x[2])) : "–"));
+      davg.appendChild(box);
+    });
+    barsEl.textContent = "";
+    if(!members.length){ barsEl.appendChild(el("p", "empty", "กำลังโหลดรายชื่อ...")); return; }
+    var rank = 0, prev = -1, frag = document.createDocumentFragment();
+    var head = el("div", "rbar rhead");
+    ["#", "ชื่อ", "", "เสร็จ", "ส่งต่อ", "รับเฉลี่ย", "แก้เฉลี่ย"].forEach(function(t){ head.appendChild(el("span", "", t)); });
+    frag.appendChild(head);
+    rows.forEach(function(r, idx){
+      var sum = r.c; if(sum !== prev){ rank = idx + 1; prev = sum; }
+      var b = el("div", "bar rbar"), tr = el("span", "track"), f = el("span", "fill");
+      f.style.display = "block"; f.style.width = (max ? Math.round(sum / max * 100) : 0) + "%"; tr.appendChild(f);
+      b.appendChild(el("span", "no" + (!r.off && sum && rank <= 3 ? " top" : ""), !r.off && sum ? String(rank) : "–"));
+      b.appendChild(el("span", "nm", r.m.name));
+      var tags = cView ? [] : (r.m.roles || []).filter(function(x){ return x !== "Ready"; });
+      if(tags.length){
+        var st = el("span", "sts"); tags.forEach(function(x){ st.appendChild(el("span", "tag", x)); }); b.appendChild(st);
+      }else b.appendChild(tr);
+      b.appendChild(el("span", "n", r.c));
+      b.appendChild(el("span", "ho" + (r.h ? " has" : ""), r.h ? String(r.h) : "–"));
+      var id = r.m.id, aw = el("span", "tot", acnt[id] ? shortT(Math.round(asum[id] / acnt[id])) : "–");
+      if(acnt[id]) aw.title = "เวลารับงานรวม " + durS(asum[id]) + " จาก " + acnt[id] + " เคส";
+      b.appendChild(aw);
+      var av = el("span", "tot", wcnt[id] ? shortT(Math.round(wsum[id] / wcnt[id])) : "–");
+      if(wcnt[id]) av.title = "เวลาแก้ไขงานรวม " + durS(wsum[id]) + " จาก " + wcnt[id] + " เคส";
+      b.appendChild(av); frag.appendChild(b);
+    });
+    barsEl.appendChild(frag);
+  }
+
+  function dueOf(c){ var t = timers[key(c)]; return (t && t.due) || c.contactDue || 0; }
+  function contactExpired(c){ var d = dueOf(c); return !!(d && Date.now() >= d); }
+  function isPaused(c){ return dueOf(c) > 0; }
+  function worked(c){ var t = timers[key(c)] || {}, d = dueOf(c), end = d ? (t.from || d - WAIT_MS) : Date.now(); return end - c.acceptedAt - (t.off || 0); }
+  function toggleTimer(c){
+    if(!isMine(c)) return;
+    var t = timers[key(c)] || {}, d = dueOf(c), now = Date.now(), off = t.off || 0;
+    if(d){
+      timers[key(c)] = { off:off + Math.max(0, now - (t.from || d - WAIT_MS)) };
+      c.contactDue = 0;
+    }else{
+      timers[key(c)] = { off:off, from:now, due:now + WAIT_MS, by:meName };
+      c.contactDue = now + WAIT_MS;
+    }
+    saveTimers(); renderCases(); pending++;
+    google.script.run
+      .withSuccessHandler(function(){ pending--; })
+      .withFailureHandler(function(){ pending--; showErr("ล็อกคิวฝั่งเซิร์ฟเวอร์ไม่สำเร็จ ลองกดใหม่อีกครั้ง", 8000); nudge(); })
+      .setContact(c.id, c.caze, !d, WAIT_MS);
+  }
+  function stampLines(c){
+    var a = [];
+    if(isActive(c)){
+      if(c.since) a.push((c.ret ? "ได้รับเคสคืน " : "มอบหมาย ") + clockSec(c.since));
+      if(c.acceptedAt) a.push("รับงาน " + clockSec(c.acceptedAt) + " · ทำมาแล้ว " + dur(worked(c)) + (isPaused(c) ? " (หยุดเวลาไว้)" : ""));
+      else if(c.since) a.push("รอรับงานมา " + dur(Date.now() - c.since));
+    }else if(c.state === "retwait"){
+      if(c.since) a.push("ผู้ตรวจคืนเคสเมื่อ " + clockSec(c.since));
+    }else{
+      if(c.assignedTime) a.push("มอบหมาย " + c.assignedTime);
+      if(c.acceptedTime) a.push("รับงาน " + c.acceptedTime);
+      if(c.time) a.push((c.state === "done" ? "เสร็จสิ้น " : "ส่งต่อ ") + c.time);
+      var w = span(c.acceptedTime, c.time), q = span(c.assignedTime, c.acceptedTime), t = span(c.assignedTime, c.time), p = [];
+      if(w !== null) p.push("เวลาทำงาน " + durS(w));
+      if(q !== null) p.push("รอรับงาน " + durS(q));
+      if(t !== null) p.push("รวม " + durS(t));
+      if(p.length) a.push(p.join(" · "));
+    }
+    return a;
+  }
+  function ackWhen(c){
+    if(!c.ack || !c.time) return "";
+    var sec = Math.round((new Date(c.ack.replace(" ", "T") + "+07:00").getTime() - new Date((cView || today) + "T" + c.time + "+07:00").getTime()) / 1000);
+    return (!isNaN(sec) && sec >= 0) ? " · " + (c.state === "done" ? "รอตรวจ " : "รอส่งต่อ ") + durS(sec) : "";
+  }
+  function resultLines(c, li){
+    if(c.state === "done"){
+      if(c.result === "ถูกต้อง") li.appendChild(el("div", "res ok", "✓ ตรวจแล้ว: ถูกต้อง" + (c.claim ? " · ตรวจโดย " + c.claim : "") + ackWhen(c)));
+      else if(c.result === "ผิด"){
+        li.appendChild(el("div", "res bad", "✗ ตรวจแล้ว: ผิด" + (c.claim ? " · ตรวจโดย " + c.claim : "") + ackWhen(c)));
+        if(c.wrong) li.appendChild(el("div", "reason", "เหตุผลที่ผิด: " + c.wrong));
+      }else li.appendChild(el("div", "res wait", "รอตรวจ" + (c.claim ? " · ผู้ตรวจ " + c.claim : "")));
+    }else if(c.state === "handoff"){
+      if(c.result === "โอนเคส") li.appendChild(el("div", "res ok", "⇄ โอนเคสให้ " + (c.to || c.wrong) + " แล้ว" + (c.claim ? " · โอนโดย " + c.claim : "") + ackWhen(c)));
+      else if(c.result === "คืนเคส"){
+        li.appendChild(el("div", "res bad", "↩ ผู้ตรวจคืนเคสกลับมาให้คุณ" + (c.claim ? " · คืนโดย " + c.claim : "") + ackWhen(c)));
+        if(c.wrong) li.appendChild(el("div", "reason", "เหตุผลที่คืนเคส: " + c.wrong));
+      }else if(c.ack) li.appendChild(el("div", "res ok", "✓ ส่งต่อแล้ว" + (c.claim ? " · ส่งโดย " + c.claim : "") + ackWhen(c)));
+      else li.appendChild(el("div", "res wait", "รอส่งต่อ" + (c.claim ? " · ผู้ส่งต่อ " + c.claim : "")));
+    }
+  }
+  function renderCases(){
+    cNext.disabled = !cView;
+    var src = ((cView ? cData.cases : cases) || []).filter(function(c){ return c.state !== "hold" && c.result !== "Pending"; }),
+        q = query.trim().toLowerCase(),
+        mineCount = meName ? src.filter(function(c){ return c.name === meName; }).length : 0;
+    Array.prototype.forEach.call(cfil.querySelectorAll("button"), function(b){
+      var f = b.getAttribute("data-f"); b.setAttribute("aria-pressed", f === cFilter);
+      b.textContent = f === "mine" ? "ของฉัน (" + mineCount + ")" : "ทั้งหมด";
+    });
+    var list = src.filter(function(c){
+      if(cFilter === "mine" && (!meName || c.name !== meName)) return false;
+      return !q || c.name.toLowerCase().indexOf(q) >= 0 || String(c.caze).toLowerCase().indexOf(q) >= 0;
+    });
+    if(handing && !cases.some(function(c){ return key(c) === handing && c.state === "accepted"; })){ handing = null; reasonDraft = ""; }
+    var af = document.activeElement, hadFocus = af && af.id === "reasonInp", sc = casesEl.scrollTop;
+    casesEl.textContent = "";
+    var frag = document.createDocumentFragment();
+    list.forEach(function(c){
+      var active = isActive(c), waiting = c.state === "retwait", live = active || waiting,
+          li = el("li", "cs" + (live ? "" : " cs-end")), top = el("div", "cstop"), who = el("span", "who");
+      who.appendChild(el("strong", "", c.name + " ")); who.appendChild(A.caseChip(c.caze));
+      top.appendChild(who);
+      top.appendChild(el("span", "st st-" + c.state, (c.ret && c.state === "assigned") ? "รอรับเคสคืน" : LABEL[c.state]));
+      li.appendChild(top);
+      stampLines(c).forEach(function(t){ li.appendChild(el("div", "meta", t)); });
+      if(c.ret) li.appendChild(el("div", "reason", "ผู้ตรวจคืนเคสนี้กลับมา" + (c.ret.by ? " (" + c.ret.by + ")" : "") + ": " + c.ret.why));
+      if(waiting) li.appendChild(el("div", "meta", "เคสนี้จะส่งกลับมาให้อัตโนมัติ เมื่อคุณว่างและพร้อมรับงาน"));
+      if(c.state === "handoff" && c.reason) li.appendChild(el("div", "reason", "เหตุผล: " + c.reason));
+      if(!live) resultLines(c, li);
+      if(active && !cView){
+        if(!isMine(c)){
+          li.appendChild(el("div", "meta", meName ? "เฉพาะ " + c.name + " เท่านั้นที่จัดการเคสนี้ได้" : "เลือกชื่อของคุณด้านบน หากเป็นเคสของคุณจะมีปุ่มให้กด"));
+        }else if(c.state === "assigned"){
+          var bar0 = el("div", "cact"), b1 = el("button", "btn btn-primary", c.ret ? "รับเคสคืน" : "รับงาน");
+          b1.addEventListener("click", function(){ act(c, "accept"); }); bar0.appendChild(b1); li.appendChild(bar0);
+        }else if(handing === key(c)){
+          var f = el("div", "caseform"), inp = el("input");
+          inp.id = "reasonInp"; inp.maxLength = 200; inp.value = reasonDraft;
+          inp.placeholder = "ส่งต่อเพราะอะไร / ทำไมแก้ไม่สำเร็จ"; inp.setAttribute("aria-label", "เหตุผลที่ส่งต่อเคส");
+          inp.addEventListener("input", function(){ reasonDraft = inp.value; });
+          inp.addEventListener("keydown", function(e){
+            if(e.key === "Enter" && !e.isComposing) submitHandoff(c);
+            if(e.key === "Escape"){ handing = null; reasonDraft = ""; renderCases(); }
+          });
+          var ok = el("button", "btn btn-warning", "ยืนยันส่งต่อ"), cc = el("button", "btn btn-outline-secondary", "ยกเลิก");
+          ok.addEventListener("click", function(){ submitHandoff(c); });
+          cc.addEventListener("click", function(){ handing = null; reasonDraft = ""; renderCases(); });
+          f.appendChild(inp); f.appendChild(ok); f.appendChild(cc); li.appendChild(f);
+        }else{
+          var bar = el("div", "cact"), b2 = el("button", "btn btn-success", "เสร็จสิ้น"),
+              b3 = el("button", "btn btn-outline-warning", "ส่งต่อเคส"), b5 = el("button", "btn btn-outline-secondary", "ติดต่อไม่ได้");
+          b2.addEventListener("click", function(){ act(c, "done"); });
+          b3.addEventListener("click", function(){ handing = key(c); reasonDraft = contactExpired(c) ? "ติดต่อไม่ได้" : ""; renderCases(); var x = $("reasonInp"); if(x) x.focus(); });
+          if(isPaused(c)){ b5.setAttribute("data-btn", dueOf(c)); paintBtn(b5); b2.disabled = true; b2.style.opacity = ".45"; b2.style.cursor = "not-allowed"; }
+          b5.addEventListener("click", function(){ toggleTimer(c); });
+          bar.appendChild(b2); bar.appendChild(b3); bar.appendChild(b5); li.appendChild(bar);
+        }
+      }else if(c.state === "done" && !cView && isMine(c)){
+        var bar2 = el("div", "cact"), b4 = el("button", "btn btn-sm btn-outline-secondary", "ย้อนกลับเป็นยังไม่เสร็จ");
+        b4.addEventListener("click", function(){ act(c, "reopen"); }); bar2.appendChild(b4); li.appendChild(bar2);
+      }
+      frag.appendChild(li);
+    });
+    casesEl.appendChild(frag); casesEl.scrollTop = sc;
+    if(hadFocus){ var ri = $("reasonInp"); if(ri){ ri.focus(); ri.setSelectionRange(ri.value.length, ri.value.length); } }
+    var n = cases.filter(isActive).length, w = cases.filter(function(c){ return c.state === "retwait"; }).length;
+    ccount.textContent = n || w ? "(ค้างอยู่ " + n + " เคส" + (w ? " · รอรับเคสคืน " + w : "") + ")" : "";
+    cEmpty.textContent = (cFilter === "mine" && !meName) ? "เลือกชื่อของคุณก่อน แล้วจะเห็นเฉพาะเคสของคุณ" :
+      q ? "ไม่พบชื่อหรือเลขเคสที่ค้นหา" : cFilter === "mine" ? "ไม่มีเคสของคุณในวันที่เลือก" :
+      (cView ? "ไม่มีเคสที่เสร็จสิ้นหรือส่งต่อในวันที่เลือก" : "ตอนนี้ยังไม่มีเคสที่ได้รับมอบหมาย");
+    cEmpty.hidden = list.length > 0;
+  }
+
+  function paintBtn(b){ var sec = Math.ceil((b.getAttribute("data-btn") - Date.now()) / 1000); b.textContent = sec > 0 ? "ยกเลิกนับ " + shortT(sec) : "ครบเวลา · กดยกเลิก"; }
+  function showPop(c){
+    pop = el("div", "pop"); var box = el("div"); box.setAttribute("role", "alertdialog"); box.setAttribute("aria-label", "เตือนให้ติดต่ออีกครั้ง");
+    box.appendChild(el("h2", "", "เคส " + c.caze));
+    box.appendChild(el("p", "", "ครบ " + durS(Math.round(WAIT_MS / 1000)) + "แล้ว กรุณาติดต่ออีกครั้ง หากติดต่อไม่ได้ให้ปรับ Ticket เป็น Pending และส่งต่อเคส"));
+    function add(label, cls, fn){
+      var b = el("button", cls, label);
+      b.addEventListener("click", function(){
+        pop.remove(); pop = null;
+        var now = cases.filter(function(x){ return x.state === "accepted" && isMine(x) && key(x) === key(c); })[0];
+        if(fn && now) fn(now);
+      });
+      box.appendChild(b);
+    }
+    add("ส่งต่อเคส", "btn btn-warning", function(x){ query = ""; qInp.value = ""; setCView(null); handing = key(x); reasonDraft = "ติดต่อไม่ได้"; renderCases(); var inp = $("reasonInp"); if(inp) inp.focus(); });
+    add("ปิด", "btn btn-outline-secondary");
+    pop.appendChild(box); document.body.appendChild(pop);
+    try{ var a = new AudioContext(), o = a.createOscillator(); o.connect(a.destination); o.start(); o.stop(a.currentTime + .4); }catch(e){}
+  }
+  setInterval(function(){
+    Array.prototype.forEach.call(document.querySelectorAll("[data-btn]"), paintBtn);
+    if(pop) return;
+    var a = cases.filter(function(x){
+      var d = dueOf(x), t = timers[key(x)];
+      return x.state === "accepted" && isMine(x) && d && (!t || !t.by || t.by === meName) && !popped[key(x) + d] && Date.now() >= d;
+    })[0];
+    if(a){ popped[key(a) + dueOf(a)] = 1; showPop(a); }
+  }, 1000);
+
+  function render(){ renderMe(); renderDash(); renderCases(); }
+  render(); load();
+  setInterval(function(){ if(!document.hidden && !handing) renderCases(); }, 30000);
+  document.addEventListener("visibilitychange", function(){ if(!document.hidden) nudge(); });
+})();
+</script>
+</body>
+</html>

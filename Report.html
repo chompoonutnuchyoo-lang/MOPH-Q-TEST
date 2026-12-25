@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<title>รายงาน KPI รายบุคคล</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;500;700&display=swap">
+<?!= include('Common'); ?>
+<style>
+:root{--learn:#b45309;--learn-bg:#fdecd3}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--learn:#f5b25a;--learn-bg:#3a2a12}}
+:root[data-theme="dark"]{--learn:#f5b25a;--learn-bg:#3a2a12}
+.hdr{gap:10px}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:10px 12px;box-shadow:var(--sh)}
+.tile .lb{font-size:.85rem;color:var(--muted)}
+.tile .v{font-size:1.45rem;font-weight:700;line-height:1.35;font-variant-numeric:tabular-nums}
+.tile .s{font-size:.8rem;color:var(--muted)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.92rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th button{background:none;border:0;padding:4px 2px;color:var(--muted);font-size:.85rem;font-weight:700;cursor:pointer;border-radius:4px}
+th button:hover{color:var(--ink)}
+th[aria-sort] button{color:var(--ink)}
+#sum tbody tr{cursor:pointer}#sum tbody tr:hover{background:var(--bg)}#sum tbody tr.sel{background:var(--accept-bg)}
+.nmb{background:none;border:0;padding:2px 0;color:inherit;font-weight:700;cursor:pointer;border-radius:4px}
+.nmb:hover{color:var(--accept);text-decoration:underline}
+.tags{white-space:normal;text-align:left;min-width:180px}
+.tag{display:inline-block;font-size:.78rem;font-weight:700;border-radius:999px;padding:1px 9px;margin:1px 3px 1px 0;white-space:nowrap}
+.tag.good{background:var(--free-bg);color:var(--free)}.tag.fix{background:var(--busy-bg);color:var(--busy)}.tag.gray{background:var(--bg);color:var(--muted);border:1px solid var(--line)}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px;margin-top:14px}
+.panel{border-radius:var(--r);padding:12px 14px}.panel h3,.sec h3{font-size:.98rem;margin:0 0 6px}
+.panel.good{background:var(--free-bg)}.panel.fix{background:var(--busy-bg)}.panel.learn{background:var(--learn-bg)}
+.panel ul{margin:0;padding-left:18px}.panel li{margin:3px 0}
+.half{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px;align-items:start}
+@media(max-width:640px){.half{grid-template-columns:1fr}}
+.who{margin-top:10px;padding-top:8px;border-top:1px solid rgba(128,128,128,.3)}.who>strong{font-size:1rem}
+.days{display:flex;align-items:flex-end;gap:2px;height:90px;margin-top:6px;border-bottom:1px solid var(--line)}.days span{flex:1;background:var(--accept);border-radius:3px 3px 0 0;min-width:2px}
+.axis{display:flex;justify-content:space-between;font-size:.8rem;color:var(--muted)}.blk{margin-top:16px}
+td.wrap{white-space:normal;text-align:left;min-width:160px}.note{font-size:.85rem;color:var(--muted)}
+.bad{color:var(--busy);font-weight:700}.okc{color:var(--free);font-weight:700}.grayc{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <div class="hdr">
+    <h1>รายงาน KPI รายบุคคล</h1>
+    <span class="sp"></span>
+    <? if (appUrl) { ?><a class="btn btn-sm btn-outline-secondary" href="<?= appUrl ?>?page=control" target="_blank" rel="noopener">หน้าผู้ควบคุม</a><? } ?>
+    <button class="btn btn-sm btn-outline-secondary" id="out" hidden>ออกจากระบบ</button>
+  </div>
+  <div class="banner" id="banner" role="alert" hidden></div>
+  <div class="gate" id="gate">
+    <h2>ใส่รหัสผู้ควบคุม</h2>
+    <input type="password" id="pinInp" placeholder="รหัส" aria-label="รหัสผู้ควบคุม" autocomplete="off">
+    <p class="msg" id="pinMsg"></p>
+    <button class="btn btn-primary btn-lg btn-block" id="pinOk">ดูรายงาน</button>
+  </div>
+  <div id="app" class="stack" hidden>
+    <section class="sec">
+      <div class="filters">
+        <button class="chip" data-p="today">วันนี้</button><button class="chip" data-p="7">7 วันล่าสุด</button><button class="chip" data-p="month">เดือนนี้</button><button class="chip" data-p="prev">เดือนก่อน</button>
+        <label>ตั้งแต่ <input type="date" id="from"></label>
+        <label>ถึง <input type="date" id="to"></label>
+        <button class="btn btn-primary" id="go">แสดงรายงาน</button>
+        <button class="btn btn-outline-secondary" id="dl" disabled>ดาวน์โหลด Excel</button>
+      </div>
+      <p class="dsum" id="dsum" role="status"></p>
+    </section>
+    <div class="tiles" id="team"></div>
+    <section class="sec" id="overview" hidden></section>
+    <section class="sec">
+      <h2>เปรียบเทียบรายบุคคล <span class="note">กดชื่อเพื่อดูรายละเอียด · กดหัวตารางเพื่อเรียง</span></h2>
+      <div class="scroll"><table id="sum"><thead></thead><tbody></tbody></table></div>
+      <p class="empty" id="sumEmpty" hidden>ไม่มีข้อมูลในช่วงเวลาที่เลือก</p>
+    </section>
+    <section class="sec" id="detail" hidden></section>
+    <section class="sec">
+      <h3>เกณฑ์ที่ใช้สรุปจุดเด่น / จุดที่ควรพัฒนา</h3>
+      <div class="note" id="rules"></div>
+    </section>
+  </div>
+</main>
+<script>
+(function(){
+var A = App, $ = A.$, el = A.el, showErr = A.showErr, thDate = A.thDate, shift = A.shift;
+var R = { minN:5, accGood:98, accLow:90, retMin:2 };
+var today = "", data = null, report = null, selId = "", sortKey = "done", sortDir = -1, token = 0;
+
+var gate = A.pinGate({
+  onUnlock: function(){ preset("month"); },
+  onLock: function(){ token++; data = report = null; $("go").disabled = false; }
+});
+
+function utc(d){ var p = d.split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
+function durS(s){ if(s === null || s === undefined) return "–"; s = Math.round(s); var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? h + " ชม. " + m + " นาที" : m ? m + " นาที " + x + " วิ" : x + " วิ"; }
+function num(v, d){ return v === null || v === undefined ? "–" : (Math.round(v * Math.pow(10, d)) / Math.pow(10, d)).toFixed(d); }
+function pct(v){ return v === null || v === undefined ? "–" : num(v, 1) + "%"; }
+function median(a){ if(!a.length) return null; var s = a.slice().sort(function(x, y){ return x - y; }), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; }
+function mean(a){ return a.length ? a.reduce(function(x, y){ return x + y; }, 0) / a.length : null; }
+function pick(list, f){ return list.map(function(c){ return c[f]; }).filter(function(v){ return v !== null; }); }
+
+function metrics(cases){
+  var done = cases.filter(function(c){ return c.type === "done"; }), imp = cases.filter(function(c){ return c.type === "import"; }),
+      hand = cases.filter(function(c){ return c.type === "handoff"; }), checkable = done.concat(imp),
+      ok = checkable.filter(function(c){ return c.result === "ถูกต้อง"; }).length, bad = checkable.filter(function(c){ return c.result === "ผิด"; }).length,
+      hOk = hand.filter(function(c){ return c.hstate === "ok"; }).length, hRet = hand.filter(function(c){ return c.hstate === "ret"; }).length,
+      hPend = hand.filter(function(c){ return c.hstate === "pend"; }).length;
+  return {
+    done:done.length, imp:imp.length, hand:hand.length, ok:ok, bad:bad, checked:ok + bad, pending:checkable.length - ok - bad,
+    acc:ok + bad ? ok / (ok + bad) * 100 : null, handOk:hOk, handRet:hRet, handPend:hPend,
+    retRate:hOk + hRet ? hRet / (hOk + hRet) * 100 : null, afterRet:done.filter(function(c){ return c.afterRet; }).length,
+    wait:median(pick(done, "wait")), work:median(pick(done, "work")), total:median(pick(done, "total")),
+    workAvg:mean(pick(done, "work")), workN:pick(done, "work").length, waitN:pick(done, "wait").length
+  };
+}
+function judge(p, t){
+  var good = [], fix = [];
+  if(p.checked >= R.minN){
+    var a = "Ticket ผิด " + p.bad + " จาก " + p.checked + " เคสที่ตรวจ (ถูกต้อง " + pct(p.acc) + " · ทีม " + pct(t.acc) + ")";
+    if(p.acc >= R.accGood) good.push({ tag:"ลงข้อมูลแม่นยำ", text:a });
+    else if(p.acc < R.accLow) fix.push({ tag:"ลงข้อมูลผิดบ่อย", text:a });
+  }
+  var settled = p.handOk + p.handRet;
+  if(p.handRet >= R.retMin && p.retRate > (t.retRate || 0))
+    fix.push({ tag:"ส่งต่อไม่จำเป็น", text:"ส่งต่อแล้วถูกคืนเคส " + p.handRet + " จาก " + settled + " เคสที่สรุปผลแล้ว = " + pct(p.retRate) + " (ทีม " + pct(t.retRate) + ")" });
+  p.good = good; p.fix = fix; p.enough = p.checked >= R.minN || p.handRet > 0;
+  p.star = good.length > 0 && !fix.length && !p.handRet;
+}
+function build(d){
+  var by = {}, names = {}; d.cases.forEach(function(c){ (by[c.id] = by[c.id] || []).push(c); });
+  d.people.forEach(function(p){ names[p.id] = p.name; });
+  var people = d.people.map(function(p){
+    var cs = by[p.id] || [], m = metrics(cs);
+    m.id = p.id; m.name = p.name; m.days = p.days; m.assigned = p.assigned; m.checks = p.checks; m.handled = p.handled;
+    m.cases = cs; return m;
+  }).filter(function(p){ return p.days > 0 || p.checks > 0 || p.handled > 0; });
+  var team = metrics(d.cases), workers = people.filter(function(p){ return p.done > 0; });
+  team.workers = workers.length;
+  people.forEach(function(p){ judge(p, team); });
+  return { from:d.from, to:d.to, people:people, team:team, cases:d.cases, unmatched:d.unmatched, names:names };
+}
+
+function tile(label, value, sub, tip){
+  var t = el("div", "tile"); t.appendChild(el("div", "lb", label)); t.appendChild(el("div", "v", value));
+  if(sub) t.appendChild(el("div", "s", sub)); if(tip){ t.title = tip; t.style.cursor = "help"; } return t;
+}
+var COLS = [["name","ชื่อ"],["done","เคสเสร็จสิ้น"],["wait","เวลารอเคส (ค่ากลาง)"],["work","เวลาแก้ไขปัญหา (ค่ากลาง)"],["bad","Ticket ผิด"],["hand","ส่งต่อเคส"],["handRet","ถูกคืนเคส"]];
+function cell(p, k){ return k === "wait" || k === "work" ? durS(p[k]) : String(p[k]); }
+function renderTable(){
+  var head = $("sum").tHead, body = $("sum").tBodies[0], tr = el("tr");
+  COLS.forEach(function(c){
+    var th = el("th"), b = el("button", "", c[1] + (sortKey === c[0] ? (sortDir > 0 ? " ▲" : " ▼") : ""));
+    if(sortKey === c[0]) th.setAttribute("aria-sort", sortDir > 0 ? "ascending" : "descending");
+    b.addEventListener("click", function(){ if(sortKey === c[0]) sortDir = -sortDir; else{ sortKey = c[0]; sortDir = /^(name|wait|work)$/.test(c[0]) ? 1 : -1; } renderTable(); });
+    th.appendChild(b); tr.appendChild(th);
+  });
+  tr.appendChild(el("th", "tags", "จุดเด่น / ควรพัฒนา")); head.textContent = ""; head.appendChild(tr); body.textContent = "";
+  report.people.slice().sort(function(a, b){
+    var x = a[sortKey], y = b[sortKey]; if(x === null) return y === null ? 0 : 1; if(y === null) return -1;
+    return (sortKey === "name" ? x.localeCompare(y, "th") : x - y) * sortDir;
+  }).forEach(function(p){
+    var r = el("tr", p.id === selId ? "sel" : "");
+    COLS.forEach(function(c){ var td = el("td"); if(c[0] === "name") td.appendChild(el("button", "nmb", p.name)); else td.textContent = cell(p, c[0]); r.appendChild(td); });
+    var tg = el("td", "tags");
+    p.good.forEach(function(x){ tg.appendChild(el("span", "tag good", x.tag)); });
+    p.fix.forEach(function(x){ tg.appendChild(el("span", "tag fix", x.tag)); });
+    if(!p.enough) tg.appendChild(el("span", "note", "ข้อมูลยังน้อย"));
+    r.appendChild(tg);
+    r.addEventListener("click", function(){ selId = p.id; renderTable(); renderDetail(); $("detail").scrollIntoView({ behavior:"smooth", block:"start" }); });
+    body.appendChild(r);
+  });
+  $("sumEmpty").hidden = report.people.length > 0;
+}
+function table(headers, rows){
+  var w = el("div", "scroll"), t = el("table"), h = el("tr");
+  headers.forEach(function(x){ h.appendChild(el("th", "", x)); }); t.appendChild(h);
+  rows.forEach(function(r){
+    var tr = el("tr");
+    r.forEach(function(v){
+      var o = v !== null && typeof v === "object" ? v : { t:v, c:"" };
+      var td = el("td", o.c, o.copy ? undefined : o.t);
+      if(o.copy && o.t) td.appendChild(A.caseChip(o.t));
+      tr.appendChild(td);
+    });
+    t.appendChild(tr);
+  });
+  w.appendChild(t); return w;
+}
+function panel(cls, title, list, none){
+  var d = el("div", "panel " + cls); d.appendChild(el("h3", "", title));
+  if(!list.length){ d.appendChild(el("div", "note", none)); return d; }
+  var u = el("ul"); list.forEach(function(x){ var li = el("li"); li.appendChild(el("strong", "", x.tag + ": ")); li.appendChild(document.createTextNode(x.text)); u.appendChild(li); });
+  d.appendChild(u); return d;
+}
+var TYPE = { done:"เสร็จสิ้น", handoff:"ส่งต่อ", import:"นำเข้าตรวจ" },
+    HST = { ok:["ส่งต่อสำเร็จ","okc"], ret:["ถูกคืนเคส","bad"], pend:["รอยืนยัน","grayc"] };
+
+function renderDetail(){
+  var box = $("detail"), p = report.people.filter(function(x){ return x.id === selId; })[0], t = report.team;
+  box.hidden = !p; box.textContent = ""; if(!p) return;
+  box.appendChild(el("h2", "", "รายงานของ " + p.name));
+  var g = el("div", "tiles");
+  g.appendChild(tile("เคสเสร็จสิ้น", p.done + " เคส"));
+  g.appendChild(tile("เวลารอเคส (ค่ากลาง)", durS(p.wait), "ทีม " + durS(t.wait)));
+  g.appendChild(tile("เวลาแก้ไขปัญหา (ค่ากลาง)", durS(p.work), "ทีม " + durS(t.work)));
+  g.appendChild(tile("Ticket ผิด", p.bad + " เคส"));
+  g.appendChild(tile("ส่งต่อเคส", p.hand + " เคส"));
+  g.appendChild(tile("ถูกคืนเคส", p.handRet + " เคส"));
+  box.appendChild(g);
+  var two = el("div", "two"), nodata = p.enough ? "" : "ข้อมูลยังน้อยเกินไปที่จะสรุป";
+  two.appendChild(panel("good", "จุดเด่น", p.good, nodata || "ยังไม่มีด้านที่โดดเด่นกว่าเกณฑ์"));
+  two.appendChild(panel("fix", "จุดที่ควรพัฒนา", p.fix, nodata || "ไม่พบด้านที่ต่ำกว่าเกณฑ์"));
+  box.appendChild(two);
+
+  var spanDays = Math.round((utc(report.to) - utc(report.from)) / 864e5) + 1;
+  if(spanDays > 1 && spanDays <= 93){
+    var n = {}, max = 0; p.cases.forEach(function(c){ if(c.type === "done"){ n[c.date] = (n[c.date] || 0) + 1; max = Math.max(max, n[c.date]); } });
+    var w = el("div", "blk"), bars = el("div", "days"), ax = el("div", "axis");
+    w.appendChild(el("h3", "", "จำนวนเคสเสร็จสิ้นรายวัน · สูงสุด " + max));
+    for(var i = 0; i < spanDays; i++){
+      var d = shift(report.from, i), s = el("span"); s.style.height = (max ? (n[d] || 0) / max * 100 : 0) + "%"; s.title = thDate(d) + ": " + (n[d] || 0) + " เคส"; bars.appendChild(s);
+    }
+    ax.appendChild(el("span", "", thDate(report.from))); ax.appendChild(el("span", "", thDate(report.to)));
+    w.appendChild(bars); w.appendChild(ax); box.appendChild(w);
+  }
+  if(p.cases.length){
+    var det = el("details", "blk"); det.appendChild(el("summary", "", "รายการเคสทั้งหมด (" + p.cases.length + ")"));
+    det.appendChild(table(["วันที่","เลขเคส","เวลารอเคส","เวลาแก้ไขปัญหา","ลงข้อมูล Ticket","ส่งต่อ","เหตุผลที่ส่งต่อ","เหตุผลที่ผู้ตรวจคืน","ผู้ตรวจ"], p.cases.slice().reverse().map(function(c){
+      var tk = c.type === "handoff" ? { t:"–", c:"grayc" } : { t:c.result || "รอตรวจ", c:c.result === "ผิด" ? "bad" : c.result ? "okc" : "grayc" },
+          hd = c.type === "handoff" ? { t:HST[c.hstate][0], c:HST[c.hstate][1] } : { t:"–", c:"grayc" };
+      return [thDate(c.date) + " " + c.time, { t:c.caze, c:"", copy:1 }, durS(c.wait), durS(c.work), tk, hd, { t:c.reason || "", c:"wrap" }, { t:c.hwhy || "", c:"wrap" }, c.checker || "–"];
+    })));
+    box.appendChild(det);
+  }
+}
+function mentors(){ return report.people.filter(function(p){ return p.star; }).sort(function(a, b){ return b.good.length - a.good.length || b.acc - a.acc || b.done - a.done; }); }
+function sideBox(cls, title, list, key, none){
+  var d = el("div", "panel " + cls); d.appendChild(el("h3", "", title + " (" + list.length + " คน)"));
+  if(!list.length){ d.appendChild(el("div", "note", none)); return d; }
+  list.forEach(function(p){
+    var b = el("div", "who"); b.appendChild(el("strong", "", p.name));
+    var u = el("ul"); p[key].forEach(function(x){ var li = el("li"); li.appendChild(el("strong", "", x.tag + ": ")); li.appendChild(document.createTextNode(x.text)); u.appendChild(li); });
+    b.appendChild(u); d.appendChild(b);
+  });
+  return d;
+}
+function renderOverview(){
+  var box = $("overview"), good = mentors(),
+      fix = report.people.filter(function(p){ return p.fix.length > 0; }).sort(function(a, b){ return b.fix.length - a.fix.length || b.bad - a.bad || b.handRet - a.handRet; });
+  box.textContent = ""; box.hidden = false; box.appendChild(el("h2", "", "ภาพรวมทีม"));
+  var h = el("div", "half");
+  h.appendChild(sideBox("good", "คนที่โดดเด่น", good, "good", "ยังไม่มีใครผ่านเงื่อนไขในช่วงเวลาที่เลือก (หรือข้อมูลยังน้อย)"));
+  h.appendChild(sideBox("fix", "คนที่ควรพัฒนา", fix, "fix", "ยังไม่มีใครต่ำกว่าเกณฑ์ในช่วงเวลาที่เลือก"));
+  box.appendChild(h);
+}
+function render(){
+  var t = report.team, g = $("team"); g.textContent = "";
+  g.appendChild(tile("เคสเสร็จสิ้น (ทีม)", t.done + " เคส", null, "เสร็จสิ้นโดยพนักงานรับงาน: " + t.done + " เคส\nนำเข้าตรวจ: " + t.imp + " เคส\nเคยถูกคืนแล้วทำต่อ: " + t.afterRet + " เคส\nผู้ปฏิบัติงาน: " + t.workers + " คน"));
+  g.appendChild(tile("เวลารอเคส (ค่ากลาง)", durS(t.wait), null, "คำนวณจาก " + t.waitN + " เคส (เฉพาะเคสเสร็จสิ้น)"));
+  g.appendChild(tile("เวลาแก้ไขปัญหา (ค่ากลาง)", durS(t.work), null, "ค่าเฉลี่ย: " + durS(t.workAvg) + "\nรวมตั้งแต่มอบหมายจนเสร็จ (ค่ากลาง): " + durS(t.total) + "\nคำนวณจาก " + t.workN + " เคส"));
+  g.appendChild(tile("Ticket ผิด", t.bad + " เคส", null, "ผิด: " + t.bad + " | ถูกต้อง: " + t.ok + " | รอตรวจ: " + t.pending + "\nถูกต้อง " + pct(t.acc)));
+  g.appendChild(tile("ส่งต่อเคส", t.hand + " เคส", null, "สำเร็จ: " + t.handOk + " | ถูกคืน: " + t.handRet + " | รอยืนยัน: " + t.handPend));
+  g.appendChild(tile("ถูกคืนเคส", t.handRet + " เคส", null, "อัตราถูกคืน = " + pct(t.retRate)));
+  $("dsum").textContent = "ช่วงวันที่ " + thDate(report.from) + " – " + thDate(report.to) + " · มีผู้ปฏิบัติงาน " + report.people.length + " คน" +
+    (report.unmatched ? " · เคสนำเข้าที่ชื่อไม่ตรงกับรายชื่อ " + report.unmatched + " เคส (ไม่นับรายบุคคลและยอดทีม)" : "");
+  if(!report.people.some(function(p){ return p.id === selId; })) selId = "";
+  $("dl").disabled = !report.people.length;
+  renderOverview(); renderTable(); renderDetail();
+}
+function ruleLines(){
+  return [
+    "เคสเสร็จสิ้น = เคสที่พนักงานปิดงานและไม่ได้ส่งต่อ นับแยกจากผลตรวจ (เคสที่ตรวจว่าผิดยังนับเป็นเสร็จสิ้น)",
+    "ลงข้อมูล Ticket ถูกต้อง = ถูก ÷ (ถูก + ผิด) จากผลตรวจของผู้ตรวจ นับเฉพาะเคสที่ตรวจแล้ว เคสรอตรวจไม่ถูกนับ",
+    "ส่งต่อสำเร็จ = ผู้ส่งต่อยืนยันแล้ว ถือว่าจำเป็นต้องส่งต่อจริง ไม่ใช่ความผิด · ส่งต่อแล้วถูกคืน = KPI ไม่ดี · รอยืนยัน = ยังไม่นับดีหรือไม่ดี",
+    "แท็กจุดเด่น/จุดที่ควรพัฒนาคิดจาก 2 เรื่องเท่านั้น คือ ผลลงข้อมูล Ticket และเคสที่ส่งต่อแล้วถูกคืน",
+    "ลงข้อมูลแม่นยำ: ถูกต้อง ≥ " + R.accGood + "% · ลงข้อมูลผิดบ่อย: ต่ำกว่า " + R.accLow + "% (ต้องตรวจแล้วอย่างน้อย " + R.minN + " เคส)",
+    "ส่งต่อไม่จำเป็น: ถูกคืน ≥ " + R.retMin + " ครั้ง และอัตราถูกคืนสูงกว่าทีม",
+    "คนที่โดดเด่น = ลงข้อมูล Ticket แทบไม่ผิด (ลงข้อมูลแม่นยำ) ไม่มีจุดที่ควรพัฒนา และไม่เคยถูกคืนเคส",
+    "เวลารอเคสและเวลาแก้ไขปัญหา แสดงเป็นค่ากลาง เป็นข้อมูลอ้างอิง ไม่ได้ใช้ตัดสินแท็ก",
+    "วันที่ปฏิบัติงาน = วันที่มีการรับมอบหมาย ปิดเคส ส่งต่อ หรือมีเคสนำเข้า (วันที่ตรวจอย่างเดียวไม่นับ)",
+    "ตัวเลขไม่ได้คำนึงถึงความยากของเคสและเวรทำงาน ควรใช้ประกอบกับการพิจารณาของหัวหน้างาน"
+  ];
+}
+ruleLines().forEach(function(x){ $("rules").appendChild(el("div", "", "• " + x)); });
+
+function load(){
+  var f = $("from").value, t = $("to").value, tok = ++token;
+  if(!f || !t){ showErr("เลือกวันที่ให้ครบ"); return; }
+  $("go").disabled = true; $("dl").disabled = true; $("dsum").textContent = "กำลังโหลด...";
+  google.script.run
+    .withSuccessHandler(function(d){ if(tok !== token) return; $("go").disabled = false; today = d.today; data = d; report = build(d); render(); })
+    .withFailureHandler(function(e){
+      if(tok !== token) return; $("go").disabled = false;
+      var m = (e && e.message) || "";
+      if(gate.badPin(e)) return;
+      $("dsum").textContent = report ? "แสดงข้อมูลช่วง " + thDate(report.from) + " – " + thDate(report.to) : "";
+      $("dl").disabled = !report;
+      showErr(m.indexOf("ไม่เกิน") >= 0 ? m.replace(/^Error:\s*/, "") : "ดึงรายงานไม่สำเร็จ ลองใหม่อีกครั้ง");
+    })
+    .getReport(f, t, gate.getPin());
+}
+function press(p){ Array.prototype.forEach.call(document.querySelectorAll("[data-p]"), function(b){ b.setAttribute("aria-pressed", b.getAttribute("data-p") === p); }); }
+function preset(p){
+  var now = today || new Date().toLocaleDateString("en-CA", { timeZone:"Asia/Bangkok" }), f = now, t = now;
+  if(p === "7") f = shift(now, -6);
+  else if(p === "month") f = now.slice(0, 8) + "01";
+  else if(p === "prev"){ t = shift(now.slice(0, 8) + "01", -1); f = t.slice(0, 8) + "01"; }
+  $("from").value = f; $("to").value = t; press(p); load();
+}
+Array.prototype.forEach.call(document.querySelectorAll("[data-p]"), function(b){ b.addEventListener("click", function(){ preset(b.getAttribute("data-p")); }); });
+$("go").addEventListener("click", function(){ press(""); load(); });
+
+function mins(s){ return s === null || s === undefined ? "" : Math.round(s / 6) / 10; }
+function sheets(){
+  function tags(a){ return a.map(function(x){ return x.tag; }).join(", "); }
+  function why(a){ return a.map(function(x){ return x.tag + " - " + x.text; }).join("\n"); }
+  var people = report.people.slice().sort(function(a, b){ return b.done - a.done || a.name.localeCompare(b.name, "th"); });
+  var sum = [["ชื่อ","เคสเสร็จสิ้น","เวลารอเคส ค่ากลาง (นาที)","เวลาแก้ไขปัญหา ค่ากลาง (นาที)","รวมรอเคส+แก้ไขปัญหา ค่ากลาง (นาที)","Ticket ผิด","ส่งต่อเคส","ถูกคืนเคส","จุดเด่น","ควรพัฒนา"]];
+  people.forEach(function(p){ sum.push([p.name, p.done, mins(p.wait), mins(p.work), mins(p.total), p.bad, p.hand, p.handRet, tags(p.good), tags(p.fix)]); });
+  var names = {}; report.people.forEach(function(p){ names[p.id] = p.name; });
+  var det = [["วันที่","เวลา","ชื่อ","เลขเคส","ประเภท","เวลารอเคส (นาที)","เวลาแก้ไขปัญหา (นาที)","รวมรอเคส+แก้ไขปัญหา (นาที)","ผลลงข้อมูล Ticket","เหตุผลที่ผิด","สถานะส่งต่อ","เหตุผลที่ส่งต่อ","เหตุผลที่ผู้ตรวจคืนเคส","ผู้ตรวจ/ผู้ส่งต่อ","เวลาที่กดยืนยัน","ถูกคืนมาก่อนแล้วทำต่อ"]].concat(
+    report.cases.map(function(c){
+      return [c.date, c.time, names[c.id] || c.name, c.caze, TYPE[c.type], mins(c.wait), mins(c.work), mins(c.total), c.result, c.wrong, c.hstate ? HST[c.hstate][0] : "", c.reason, c.hwhy, c.checker, c.ack, c.afterRet ? "ใช่" : ""];
+    })
+  );
+  var ov = [["ชื่อ","เคสเสร็จสิ้น","Ticket ผิด","ส่งต่อเคส","ถูกคืนเคส","โดดเด่นเพราะ"]];
+  mentors().forEach(function(p){ ov.push([p.name, p.done, p.bad, p.hand, p.handRet, why(p.good)]); });
+  var fx = [["ชื่อ","เคสเสร็จสิ้น","Ticket ผิด","ส่งต่อเคส","ถูกคืนเคส","ควรพัฒนาเพราะ"]];
+  report.people.filter(function(p){ return p.fix.length > 0; }).sort(function(a, b){ return b.fix.length - a.fix.length || b.bad - a.bad || b.handRet - a.handRet; })
+    .forEach(function(p){ fx.push([p.name, p.done, p.bad, p.hand, p.handRet, why(p.fix)]); });
+  var rules = [["ช่วงรายงาน", report.from + " ถึง " + report.to], ["เกณฑ์ประเมิน", ""]].concat(ruleLines().map(function(x){ return ["", x]; }));
+  return [["สรุปรายบุคคล", sum, [16,14,22,26,32,12,12,12,26,26]], ["รายเคส", det, [12,10,14,18,12,16,20,24,16,35,14,35,35,18,20,16]],
+          ["คนที่โดดเด่น", ov, [16,14,12,12,12,60]], ["คนที่ควรพัฒนา", fx, [16,14,12,12,12,60]], ["เกณฑ์ประเมิน", rules, [16,100]]];
+}
+$("dl").addEventListener("click", function(){
+  if(report) A.exportXlsx(sheets(), "KPI-" + report.from + "_" + report.to, "โหลดไลบรารี Excel ไม่สำเร็จ จึงดาวน์โหลดเฉพาะสรุปเป็นไฟล์ CSV");
+});
+})();
+</script>
+</body>
+</html>
